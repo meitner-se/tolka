@@ -4,7 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { PostResolve, ResolveInfo } from "./runtime.js";
 import type { Tagged } from "./types.js";
 
-import { createTolka, defineLocale, definePlugin } from "./runtime.js";
+import { defineLocale, definePlugin } from "./define.js";
+import { createTolka } from "./runtime.js";
 
 type Tone = "formal" | "casual" | "terse";
 
@@ -984,5 +985,137 @@ describe("extends", () => {
             state: { tone: "casual" },
         });
         expect(content).toEqual({ own: "Egen" });
+    });
+});
+
+describe("catalogues", () => {
+    /**
+     * What a build step leaves of a dictionary: the default locale inline, an
+     * id, and nothing for the other locales. The type is the authored one.
+     */
+    function stripped(tolka: ReturnType<typeof setup>, id: string) {
+        const authored = tolka.createDictionary({
+            content: {
+                title: { sv: "Filer", en: "Files" },
+                count: {
+                    sv: "{n, plural, one {# fil} other {# filer}}",
+                    en: "{n, plural, one {# file} other {# files}}",
+                },
+                group: { save: { sv: tone({ default: "Spara" }), en: "Save" } },
+            },
+        });
+        const built = {
+            meta: { id },
+            content: {
+                title: { sv: "Filer" },
+                count: { sv: "{n, plural, one {# fil} other {# filer}}" },
+                group: { save: { sv: tone({ default: "Spara" }) } },
+            },
+        };
+        return built as unknown as typeof authored;
+    }
+
+    const state = { tone: "casual" as Tone };
+
+    it("falls back to the default locale until a catalogue is added", () => {
+        const tolka = setup(() => {});
+        const { content } = tolka.resolveDictionary(stripped(tolka, "a"), {
+            locale: "en",
+            state,
+        });
+        expect(content.title).toBe("Filer");
+        expect(tolka.catalogRevision("en")).toBe(0);
+    });
+
+    it("reads a locale's copy from its catalogue, by id and key path", () => {
+        const tolka = setup(() => {});
+        tolka.addCatalog("en", {
+            a: {
+                title: "Files",
+                count: "{n, plural, one {# file} other {# files}}",
+                "group.save": tone({ default: "Save", formal: "Store" }),
+            },
+            other: { title: "Not this one" },
+        });
+        const dictionary = stripped(tolka, "a");
+        const { content } = tolka.resolveDictionary(dictionary, {
+            locale: "en",
+            state: { tone: "formal" },
+        });
+        expect(content.title).toBe("Files");
+        expect(call(content.count, { n: 2 })).toBe("2 files");
+        expect(content.group.save).toBe("Store");
+        expect(
+            tolka.resolveDictionary(dictionary, { locale: "sv", state }).content
+                .title
+        ).toBe("Filer");
+    });
+
+    it("prefers inline copy over the catalogue", () => {
+        const tolka = setup(() => {});
+        tolka.addCatalog("en", { a: { title: "From the catalogue" } });
+        const dictionary = tolka.createDictionary({
+            meta: { id: "a" },
+            content: { title: { sv: "Filer", en: "Files" } },
+        });
+        expect(
+            tolka.resolveDictionary(dictionary, { locale: "en", state }).content
+                .title
+        ).toBe("Files");
+    });
+
+    it("ignores a dictionary without an id", () => {
+        const tolka = setup(() => {});
+        tolka.addCatalog("en", { undefined: { title: "Files" } });
+        const built = stripped(tolka, "a");
+        const anonymous = { content: built.content } as typeof built;
+        expect(
+            tolka.resolveDictionary(anonymous, { locale: "en", state }).content
+                .title
+        ).toBe("Filer");
+    });
+
+    it("merges calls for one locale and counts them", () => {
+        const tolka = setup(() => {});
+        tolka.addCatalog("en", { a: { title: "Files" } });
+        tolka.addCatalog("en", { a: { "group.save": "Save" } });
+        const { content } = tolka.resolveDictionary(stripped(tolka, "a"), {
+            locale: "en",
+            state,
+        });
+        expect(content.title).toBe("Files");
+        expect(content.group.save).toBe("Save");
+        expect(tolka.catalogRevision("en")).toBe(2);
+        expect(tolka.catalogRevision("sv")).toBe(0);
+    });
+
+    it("gives an extended dictionary its own catalogue entry", () => {
+        const tolka = setup(() => {});
+        tolka.addCatalog("en", {
+            base: { cancel: "Cancel" },
+            a: { title: "Files" },
+        });
+        const authoredBase = tolka.createDictionary({
+            content: { cancel: { sv: "Avbryt", en: "Cancel" } },
+        });
+        const base = {
+            meta: { id: "base" },
+            content: { cancel: { sv: "Avbryt" } },
+        } as unknown as typeof authoredBase;
+        const authored = tolka.createDictionary({
+            extends: [base],
+            content: { title: { sv: "Filer", en: "Files" } },
+        });
+        const dictionary = {
+            meta: { id: "a" },
+            extends: [base],
+            content: { title: { sv: "Filer" } },
+        } as unknown as typeof authored;
+        const { content } = tolka.resolveDictionary(dictionary, {
+            locale: "en",
+            state,
+        });
+        expect(content.cancel).toBe("Cancel");
+        expect(content.title).toBe("Files");
     });
 });

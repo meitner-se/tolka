@@ -252,7 +252,9 @@ export function createReactBindings<
             ? { ...axes.state, ...state }
             : axes.state;
 
-        const key = `${axes.locale}\u0000${stateKey(resolvedState)}`;
+        // The catalogue revision is part of the key so that content resolved
+        // before a locale's catalogue was added is not served after it.
+        const key = `${axes.locale}\u0000${tolka.catalogRevision(axes.locale)}\u0000${stateKey(resolvedState)}`;
         let byAxes = cache.get(dictionary);
         if (!byAxes) {
             byAxes = new Map();

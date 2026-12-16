@@ -262,7 +262,19 @@ export type TagsUsed<C, N extends 0 | 1 | 2 | 3 | 4 = 4> = {
 export type DictionaryMeta = {
     /** Source module id, injected by a dev transform. Never hand-written. */
     source?: string | undefined;
+    /**
+     * Stable identifier a build step gives the dictionary, which is what a
+     * catalogue added with `addCatalog` is keyed by. Never hand-written.
+     */
+    id?: string | undefined;
 };
+
+/**
+ * One locale's copy for dictionaries whose content for that locale was taken
+ * out of the module by a build step: dictionary id (`meta.id`), then the key's
+ * dotted path (`"group.key"`), then what the locale map held for the locale.
+ */
+export type Catalog = Record<string, Record<string, Leaf>>;
 
 /**
  * Structural constraint for whatever sits in an `extends` array.
