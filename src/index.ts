@@ -1,8 +1,8 @@
-export { createTolka, defineLocale, definePlugin } from "./runtime.js";
+export { createTolka } from "./runtime.js";
+export { defineLocale, definePlugin } from "./define.js";
+export type { DefinedPlugin, PluginCreate } from "./define.js";
 export type {
-    DefinedPlugin,
     ErrorInfo,
-    PluginCreate,
     PostResolve,
     ResolveInfo,
     Tolka,
@@ -29,6 +29,7 @@ export type {
 export type {
     AnyDictionary,
     AnyPlugin,
+    Catalog,
     ChainGuard,
     Content,
     Dictionary,

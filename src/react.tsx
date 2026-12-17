@@ -252,7 +252,11 @@ export function createReactBindings<
             ? { ...axes.state, ...state }
             : axes.state;
 
-        const key = `${axes.locale}\u0000${stateKey(resolvedState)}`;
+        // The catalogue revision is part of the key so that content resolved
+        // before a locale's catalogue was added is not served after it.
+        const localePrefix = `${axes.locale}\u0000`;
+        const revisionPrefix = `${localePrefix}${tolka.catalogRevision(axes.locale)}\u0000`;
+        const key = `${revisionPrefix}${stateKey(resolvedState)}`;
         let byAxes = cache.get(dictionary);
         if (!byAxes) {
             byAxes = new Map();
@@ -262,6 +266,17 @@ export function createReactBindings<
         const cached = byAxes.get(key);
         if (cached) {
             return asResolved<Extended<C, E>>(cached);
+        }
+
+        // A new catalogue revision makes this locale's older entries
+        // unreachable, so drop them rather than let the map grow.
+        for (const stale of byAxes.keys()) {
+            if (
+                stale.startsWith(localePrefix) &&
+                !stale.startsWith(revisionPrefix)
+            ) {
+                byAxes.delete(stale);
+            }
         }
 
         // Resolution is pure apart from `onError`, and the cache means a

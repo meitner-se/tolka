@@ -421,6 +421,60 @@ so a missing `en` is still a compile error. Track the rollout with
 `runConsistencyChecks`, which reports coverage per locale, and flip the locale
 to required when it reaches 1.
 
+## Loading a locale separately
+
+A dictionary carries every locale inline, so an application with many locales
+ships all of them to every reader. A build step can take the non-default
+locales out of the dictionaries and deliver each as its own file. tolka does
+not ship that build step; it provides the three things one needs at runtime.
+
+The build step gives each dictionary a stable `meta.id` and leaves only the
+default locale inline. Its output is JavaScript, so it need not type-check
+against the authored locales:
+
+```js
+export const filesDictionary = tolka.createDictionary({
+    meta: { id: "a1b2c3d4" },
+    content: {
+        title: { sv: "Filer" },
+        actions: { save: { sv: "Spara" } },
+    },
+});
+```
+
+The copy it took out becomes one catalogue per locale, keyed by dictionary id
+and then by key path, which the application adds before it renders in that
+locale:
+
+```js
+tolka.addCatalog("en", {
+    a1b2c3d4: { title: "Files", "actions.save": "Save" },
+});
+```
+
+A key resolves from its inline value first, then from the catalogue, then from
+the default locale. A catalogue that fails to load therefore shows the default
+language rather than an error, and a dictionary without a `meta.id` behaves
+exactly as before. Calls for the same locale merge, so a locale can arrive in
+several pieces.
+
+Resolution is synchronous, so add a locale's catalogue before anything renders
+in it: before hydration on the client, and before switching locale. `addCatalog`
+does not notify anything: a component that already rendered in the locale keeps
+the default language until something re-renders it, and the React bindings then
+resolve it again. `tolka.catalogRevision(locale)` counts the catalogues added
+for a locale, for a cache of your own that has to know when resolved content is
+stale. Adding the same catalogue object again does nothing, so a server can add
+it on every request.
+
+A key path joins group names with `.`, so a key whose own name contains a `.`
+cannot be told apart from a nested one. Catalogue copy is not checked when it is
+added: run the consistency checks on the authored dictionaries the catalogues
+were built from.
+
+The authored dictionaries keep every locale, so types, the consistency checks
+and the lint rules are unaffected.
+
 ## Checking your content
 
 `createDictionary` compares every locale and plugin state of a key. It throws in

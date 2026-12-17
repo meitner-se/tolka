@@ -5,8 +5,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { Tagged } from "./types.js";
 
+import { definePlugin } from "./define.js";
 import { createReactBindings } from "./react.js";
-import { createTolka, definePlugin } from "./runtime.js";
+import { createTolka } from "./runtime.js";
 
 type Tone = "formal" | "casual";
 
@@ -387,5 +388,50 @@ describe("useDictionary and extends", () => {
             "richShared",
             "placeholder",
         ]);
+    });
+});
+
+describe("catalogues", () => {
+    it("does not serve content cached before the locale's catalogue arrived", () => {
+        const authored = tolka.createDictionary({
+            content: { title: { sv: "Filer", en: "Files" } },
+        });
+        const built = {
+            meta: { id: "react-catalogue" },
+            content: { title: { sv: "Filer" } },
+        } as unknown as typeof authored;
+
+        function Title(): ReactNode {
+            return useDictionary(built).content.title;
+        }
+
+        expect(render(<Title />, "en", "casual")).toBe("Filer");
+        tolka.addCatalog("en", { "react-catalogue": { title: "Files" } });
+        expect(render(<Title />, "en", "casual")).toBe("Files");
+    });
+
+    it("keeps resolved content when the same catalogue is added again", () => {
+        const authored = tolka.createDictionary({
+            content: { title: { sv: "Filer", en: "Files" } },
+        });
+        const built = {
+            meta: { id: "react-same-catalogue" },
+            content: { title: { sv: "Filer" } },
+        } as unknown as typeof authored;
+        const seen: unknown[] = [];
+
+        function Title(): ReactNode {
+            const { content } = useDictionary(built);
+            seen.push(content);
+            return content.title;
+        }
+
+        const catalog = { "react-same-catalogue": { title: "Files" } };
+        tolka.addCatalog("en", catalog);
+        render(<Title />, "en", "casual");
+        tolka.addCatalog("en", catalog);
+        render(<Title />, "en", "casual");
+        expect(seen).toHaveLength(2);
+        expect(seen[1]).toBe(seen[0]);
     });
 });

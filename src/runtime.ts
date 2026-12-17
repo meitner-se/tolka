@@ -5,8 +5,8 @@ import type { ReactNode } from "react";
 import { IntlMessageFormat } from "intl-messageformat";
 
 import type {
+    Catalog,
     AnyPlugin,
-    Plugin,
     Content,
     Dictionary,
     DictionaryMeta,
@@ -14,7 +14,6 @@ import type {
     ChainGuard,
     Extended,
     ExtendsGuard,
-    LocaleDef,
     LocaleInput,
     LocalesOf,
     RequiredLocalesOf,
@@ -22,10 +21,10 @@ import type {
     Resolved,
     StateFromPlugins,
     Tagged,
-    TaggedStates,
     TagsUsed,
 } from "./types.js";
 
+import { createCatalogStore, type CatalogEntry } from "./catalogs.js";
 import {
     checkDictionary,
     checkExtends,
@@ -140,43 +139,30 @@ export interface Tolka<
 
     /** The stage-3 primitive, for a message that did not come from a dictionary. */
     formatMessage(message: string, locale: L, params?: FormatValues): unknown;
-}
 
-/**
- * The authoring helper a plugin hands to content files, so they never write the
- * `__tag` marker by hand.
- */
-export type PluginCreate<Tag extends string> = <
-    const States extends TaggedStates,
->(
-    states: States
-) => Tagged<Tag, States>;
+    /**
+     * Supplies copy for `locale` that is not inline in the dictionaries, for a
+     * build that takes every locale but the default out of the client modules
+     * and loads the active one separately.
+     *
+     * Resolution reads a key's inline value first, then the catalogue, then
+     * the default locale, so a catalogue that never arrives degrades to the
+     * default locale rather than to nothing. Only a dictionary with a
+     * `meta.id` reads from a catalogue. Calls for the same locale merge.
+     *
+     * Add a locale's catalogue before anything resolves in that locale:
+     * nothing is notified or re-rendered when one is added. The copy is not
+     * checked here; check the authored dictionaries it was built from.
+     */
+    addCatalog(locale: L, catalog: Catalog): void;
 
-/**
- * What `definePlugin` returns: the plugin plus its authoring helper.
- *
- * A package that defines a plugin and re-exports it has to name this type. The
- * inferred one mentions `PluginCreate`, and a package that emits declarations
- * then fails with TS2883 -- "cannot be named without a reference to ...; a type
- * annotation is necessary" -- so leaving it unnamed is not an option
- * downstream.
- */
-export type DefinedPlugin<Tag extends string, Axis> = Plugin<Tag, Axis> & {
-    create: PluginCreate<Tag>;
-};
-
-/**
- * Returns the literal shape rather than the `Plugin` interface, so whether a
- * `defaultAxisValue` was declared survives into `StateFromPlugins`, plus a
- * synthesised `create` so every plugin need not write the same two lines.
- */
-export function definePlugin<const P extends AnyPlugin>(
-    plugin: P
-): P & { create: PluginCreate<P["tag"]> } {
-    return {
-        ...plugin,
-        create: (states) => ({ __tag: plugin.tag, states }),
-    };
+    /**
+     * How many catalogues have been added for `locale`; adding the same
+     * catalogue object again does not count. A cache of resolved content keys on
+     * it, so content resolved before a catalogue arrived is not served after
+     * it.
+     */
+    catalogRevision(locale: L): number;
 }
 
 function isDev(): boolean {
@@ -207,21 +193,6 @@ function sealResolved<C, D extends PropertyKey>(
 ): Resolved<C, D> {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see above
     return content as Resolved<C, D>;
-}
-
-/** A bare code is shorthand for a required locale. */
-export function defineLocale<const Code extends string>(
-    code: Code
-): LocaleDef<Code, false>;
-export function defineLocale<
-    const Code extends string,
-    const Optional extends boolean,
->(code: Code, options: { optional: Optional }): LocaleDef<Code, Optional>;
-export function defineLocale(
-    code: string,
-    options?: { optional?: boolean }
-): LocaleDef {
-    return { code, optional: options?.optional ?? false };
 }
 
 function isOptional(entry: LocaleInput): boolean {
@@ -328,6 +299,8 @@ export function createTolka<
         return resolve(leaf, axis);
     }
 
+    const catalogs = createCatalogStore();
+
     return {
         locales: codes,
         optionalLocales: optionalCodes,
@@ -372,7 +345,8 @@ export function createTolka<
             function resolveNode(
                 node: Record<string, unknown>,
                 path: string,
-                source: string | undefined
+                source: string | undefined,
+                catalog: CatalogEntry | undefined
             ): Record<string, unknown> {
                 const content: Record<string, unknown> = {};
 
@@ -386,11 +360,16 @@ export function createTolka<
                     const child: Record<string, unknown> = { ...value };
 
                     if (!isLocaleMap(child)) {
-                        content[name] = resolveNode(child, key, source);
+                        content[name] = resolveNode(
+                            child,
+                            key,
+                            source,
+                            catalog
+                        );
                         continue;
                     }
 
-                    content[name] = resolveEntry(key, child, source);
+                    content[name] = resolveEntry(key, child, source, catalog);
                 }
 
                 return content;
@@ -399,15 +378,20 @@ export function createTolka<
             function resolveEntry(
                 key: string,
                 byLocale: Partial<Record<string, Leaf>>,
-                source: string | undefined
+                source: string | undefined,
+                catalog: CatalogEntry | undefined
             ): unknown {
                 const info: ErrorInfo = { key, locale, message: "" };
 
-                // Exactly one hop, to the default locale, which is always
-                // required. Rendering nothing is the failure this library
-                // exists to avoid, so an absent key is reported rather than
-                // quietly becoming an empty string.
-                const leaf = byLocale[locale] ?? byLocale[config.defaultLocale];
+                // Inline copy first, then the locale's catalogue, then exactly
+                // one hop to the default locale, which is always required.
+                // Rendering nothing is the failure this library exists to
+                // avoid, so an absent key is reported rather than quietly
+                // becoming an empty string.
+                const leaf =
+                    byLocale[locale] ??
+                    catalog?.get(key) ??
+                    byLocale[config.defaultLocale];
                 if (leaf === undefined) {
                     report(
                         new Error(`no content for key "${key}" in "${locale}"`),
@@ -470,7 +454,8 @@ export function createTolka<
                     resolveNode(
                         member.dictionary.content,
                         "",
-                        member.dictionary.meta?.source
+                        member.dictionary.meta?.source,
+                        catalogs.entry(locale, member.dictionary.meta?.id)
                     )
                 );
             }
@@ -478,6 +463,14 @@ export function createTolka<
             return {
                 content: sealResolved<Extended<C, E>, D>(content),
             };
+        },
+
+        addCatalog(locale, catalog) {
+            catalogs.add(locale, catalog);
+        },
+
+        catalogRevision(locale) {
+            return catalogs.revision(locale);
         },
 
         formatMessage(message, locale, params) {
