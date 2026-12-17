@@ -7,9 +7,22 @@ export type CatalogStore = {
     add(locale: string, catalog: Catalog): void;
     /** The copy added for one dictionary in one locale, if any. */
     entry(locale: string, id: string | undefined): CatalogEntry | undefined;
-    /** How many times `add` has been called for the locale. */
+    /** How many times `add` has changed the locale's copy. */
     revision(locale: string): number;
 };
+
+/**
+ * Compared by value: a catalogue parsed again from the same file holds new
+ * objects for its tagged values, and that is not a change of copy.
+ */
+function sameLeaf(left: Leaf | undefined, right: Leaf | undefined): boolean {
+    return (
+        left === right ||
+        (typeof left === "object" &&
+            typeof right === "object" &&
+            JSON.stringify(left) === JSON.stringify(right))
+    );
+}
 
 /**
  * Copy that reaches an instance from outside its dictionaries, by locale and
@@ -29,14 +42,34 @@ export function createCatalogStore(): CatalogStore {
                 stored = { revision: 0, entries: new Map() };
                 byLocale.set(locale, stored);
             }
-            stored.revision += 1;
             // Calls for one locale merge, so a locale's copy can arrive in
-            // several pieces.
+            // several pieces. The revision moves only when copy changed, so a
+            // server that adds the same catalogue on every request keeps its
+            // caches warm.
+            let changed = false;
             for (const [id, entry] of Object.entries(catalog)) {
-                stored.entries.set(id, {
-                    ...stored.entries.get(id),
-                    ...entry,
-                });
+                const previous = stored.entries.get(id);
+                // No prototype: a key named `toString` or `constructor` must
+                // read as absent, not as an inherited function.
+                const merged: Record<string, Leaf> = Object.assign(
+                    Object.create(null),
+                    previous,
+                    entry
+                );
+                if (
+                    previous === undefined ||
+                    Object.keys(entry).some(
+                        (key) =>
+                            !Object.hasOwn(previous, key) ||
+                            !sameLeaf(previous[key], entry[key])
+                    )
+                ) {
+                    changed = true;
+                }
+                stored.entries.set(id, merged);
+            }
+            if (changed) {
+                stored.revision += 1;
             }
         },
 

@@ -1089,6 +1089,43 @@ describe("catalogues", () => {
         expect(tolka.catalogRevision("sv")).toBe(0);
     });
 
+    it("does not count copy it already has", () => {
+        const tolka = setup(() => {});
+        const catalog = { a: { title: "Files" } };
+        tolka.addCatalog("en", catalog);
+        tolka.addCatalog("en", catalog);
+        tolka.addCatalog("en", { a: { title: "Files" } });
+        expect(tolka.catalogRevision("en")).toBe(1);
+        tolka.addCatalog("en", { a: { title: "Documents" } });
+        expect(tolka.catalogRevision("en")).toBe(2);
+    });
+
+    it("compares tagged copy by value", () => {
+        const tolka = setup(() => {});
+        tolka.addCatalog("en", { a: { save: tone({ default: "Save" }) } });
+        tolka.addCatalog("en", { a: { save: tone({ default: "Save" }) } });
+        expect(tolka.catalogRevision("en")).toBe(1);
+        tolka.addCatalog("en", { a: { save: tone({ default: "Store" }) } });
+        expect(tolka.catalogRevision("en")).toBe(2);
+    });
+
+    it("reads a key named like an Object.prototype member as absent", () => {
+        const tolka = setup(() => {});
+        const authored = tolka.createDictionary({
+            content: { toString: { sv: "Text", en: "Text" } },
+        });
+        const built = {
+            meta: { id: "a" },
+            content: { toString: { sv: "Text" } },
+        } as unknown as typeof authored;
+        tolka.addCatalog("en", { a: { other: "Other" } });
+        const { content } = tolka.resolveDictionary(built, {
+            locale: "en",
+            state,
+        });
+        expect(content.toString).toBe("Text");
+    });
+
     it("gives an extended dictionary its own catalogue entry", () => {
         const tolka = setup(() => {});
         tolka.addCatalog("en", {

@@ -429,9 +429,10 @@ locales out of the dictionaries and deliver each as its own file. tolka does
 not ship that build step; it provides the three things one needs at runtime.
 
 The build step gives each dictionary a stable `meta.id` and leaves only the
-default locale inline:
+default locale inline. Its output is JavaScript, so it need not type-check
+against the authored locales:
 
-```ts
+```js
 export const filesDictionary = tolka.createDictionary({
     meta: { id: "a1b2c3d4" },
     content: {
@@ -445,7 +446,7 @@ The copy it took out becomes one catalogue per locale, keyed by dictionary id
 and then by key path, which the application adds before it renders in that
 locale:
 
-```ts
+```js
 tolka.addCatalog("en", {
     a1b2c3d4: { title: "Files", "actions.save": "Save" },
 });
@@ -458,11 +459,17 @@ exactly as before. Calls for the same locale merge, so a locale can arrive in
 several pieces.
 
 Resolution is synchronous, so add a locale's catalogue before anything renders
-in it: before hydration on the client, and before switching locale. Content
-that resolved earlier is not re-rendered by `addCatalog`; the React bindings
-resolve again the next time the component renders. `tolka.catalogRevision(locale)`
-counts the catalogues added for a locale, for a cache of your own that has to
-know when resolved content is stale.
+in it: before hydration on the client, and before switching locale. `addCatalog`
+does not notify anything: a component that already rendered in the locale keeps
+the default language until something re-renders it, and the React bindings then
+resolve it again. `tolka.catalogRevision(locale)` counts the calls that changed a
+locale's copy, for a cache of your own that has to know when resolved content is
+stale; adding the same copy again changes nothing.
+
+A key path joins group names with `.`, so a key whose own name contains a `.`
+cannot be told apart from a nested one. Catalogue copy is not checked when it is
+added: run the consistency checks on the authored dictionaries the catalogues
+were built from.
 
 The authored dictionaries keep every locale, so types, the consistency checks
 and the lint rules are unaffected.

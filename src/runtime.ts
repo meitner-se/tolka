@@ -151,14 +151,16 @@ export interface Tolka<
      * `meta.id` reads from a catalogue. Calls for the same locale merge.
      *
      * Add a locale's catalogue before anything resolves in that locale:
-     * nothing re-renders when one is added.
+     * nothing is notified or re-rendered when one is added. The copy is not
+     * checked here; check the authored dictionaries it was built from.
      */
     addCatalog(locale: L, catalog: Catalog): void;
 
     /**
-     * How many times `addCatalog` has been called for `locale`. A cache of
-     * resolved content keys on it, so content resolved before a catalogue
-     * arrived is not served after it.
+     * How many times `addCatalog` has changed the copy for `locale`; adding
+     * copy it already has does not count. A cache of resolved content keys on
+     * it, so content resolved before a catalogue arrived is not served after
+     * it.
      */
     catalogRevision(locale: L): number;
 }

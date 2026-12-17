@@ -409,4 +409,28 @@ describe("catalogues", () => {
         tolka.addCatalog("en", { "react-catalogue": { title: "Files" } });
         expect(render(<Title />, "en", "casual")).toBe("Files");
     });
+
+    it("keeps resolved content when the same catalogue is added again", () => {
+        const authored = tolka.createDictionary({
+            content: { title: { sv: "Filer", en: "Files" } },
+        });
+        const built = {
+            meta: { id: "react-same-catalogue" },
+            content: { title: { sv: "Filer" } },
+        } as unknown as typeof authored;
+        const seen: unknown[] = [];
+
+        function Title(): ReactNode {
+            const { content } = useDictionary(built);
+            seen.push(content);
+            return content.title;
+        }
+
+        tolka.addCatalog("en", { "react-same-catalogue": { title: "Files" } });
+        render(<Title />, "en", "casual");
+        tolka.addCatalog("en", { "react-same-catalogue": { title: "Files" } });
+        render(<Title />, "en", "casual");
+        expect(seen).toHaveLength(2);
+        expect(seen[1]).toBe(seen[0]);
+    });
 });
