@@ -1,7 +1,11 @@
 import type { Catalog, Leaf } from "./types.js";
 
-/** What one dictionary reads from a locale's catalogues: key path to copy. */
-export type CatalogEntry = Readonly<Record<string, Leaf>>;
+/**
+ * What one dictionary reads from a locale's catalogues: key path to copy. A
+ * map, so a key named `toString` or `constructor` is absent until it is added
+ * rather than an inherited function.
+ */
+export type CatalogEntry = ReadonlyMap<string, Leaf>;
 
 export type CatalogStore = {
     add(locale: string, catalog: Catalog): void;
@@ -32,7 +36,7 @@ function sameLeaf(left: Leaf | undefined, right: Leaf | undefined): boolean {
 export function createCatalogStore(): CatalogStore {
     const byLocale = new Map<
         string,
-        { revision: number; entries: Map<string, CatalogEntry> }
+        { revision: number; entries: Map<string, Map<string, Leaf>> }
     >();
 
     return {
@@ -42,31 +46,22 @@ export function createCatalogStore(): CatalogStore {
                 stored = { revision: 0, entries: new Map() };
                 byLocale.set(locale, stored);
             }
-            // Calls for one locale merge, so a locale's copy can arrive in
-            // several pieces. The revision moves only when copy changed, so a
-            // server that adds the same catalogue on every request keeps its
-            // caches warm.
+            // Calls for one locale merge, so its copy can arrive in several
+            // pieces. The revision moves only when copy changed, so a server
+            // that adds the same catalogue on every request keeps its caches.
             let changed = false;
-            for (const [id, entry] of Object.entries(catalog)) {
-                const previous = stored.entries.get(id);
-                // No prototype: a key named `toString` or `constructor` must
-                // read as absent, not as an inherited function.
-                const merged: Record<string, Leaf> = Object.assign(
-                    Object.create(null),
-                    previous,
-                    entry
-                );
-                if (
-                    previous === undefined ||
-                    Object.keys(entry).some(
-                        (key) =>
-                            !Object.hasOwn(previous, key) ||
-                            !sameLeaf(previous[key], entry[key])
-                    )
-                ) {
-                    changed = true;
+            for (const [id, copy] of Object.entries(catalog)) {
+                let entry = stored.entries.get(id);
+                if (!entry) {
+                    entry = new Map();
+                    stored.entries.set(id, entry);
                 }
-                stored.entries.set(id, merged);
+                for (const [key, leaf] of Object.entries(copy)) {
+                    if (!sameLeaf(entry.get(key), leaf)) {
+                        entry.set(key, leaf);
+                        changed = true;
+                    }
+                }
             }
             if (changed) {
                 stored.revision += 1;

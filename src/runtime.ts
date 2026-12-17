@@ -390,7 +390,7 @@ export function createTolka<
                 // becoming an empty string.
                 const leaf =
                     byLocale[locale] ??
-                    catalog?.[key] ??
+                    catalog?.get(key) ??
                     byLocale[config.defaultLocale];
                 if (leaf === undefined) {
                     report(
