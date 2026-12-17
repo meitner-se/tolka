@@ -462,9 +462,10 @@ Resolution is synchronous, so add a locale's catalogue before anything renders
 in it: before hydration on the client, and before switching locale. `addCatalog`
 does not notify anything: a component that already rendered in the locale keeps
 the default language until something re-renders it, and the React bindings then
-resolve it again. `tolka.catalogRevision(locale)` counts the calls that changed a
-locale's copy, for a cache of your own that has to know when resolved content is
-stale; adding the same copy again changes nothing.
+resolve it again. `tolka.catalogRevision(locale)` counts the catalogues added
+for a locale, for a cache of your own that has to know when resolved content is
+stale. Adding the same catalogue object again does nothing, so a server can add
+it on every request.
 
 A key path joins group names with `.`, so a key whose own name contains a `.`
 cannot be told apart from a nested one. Catalogue copy is not checked when it is

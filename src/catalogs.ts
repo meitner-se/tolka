@@ -11,22 +11,9 @@ export type CatalogStore = {
     add(locale: string, catalog: Catalog): void;
     /** The copy added for one dictionary in one locale, if any. */
     entry(locale: string, id: string | undefined): CatalogEntry | undefined;
-    /** How many times `add` has changed the locale's copy. */
+    /** How many catalogues have been added for the locale. */
     revision(locale: string): number;
 };
-
-/**
- * Compared by value: a catalogue parsed again from the same file holds new
- * objects for its tagged values, and that is not a change of copy.
- */
-function sameLeaf(left: Leaf | undefined, right: Leaf | undefined): boolean {
-    return (
-        left === right ||
-        (typeof left === "object" &&
-            typeof right === "object" &&
-            JSON.stringify(left) === JSON.stringify(right))
-    );
-}
 
 /**
  * Copy that reaches an instance from outside its dictionaries, by locale and
@@ -36,20 +23,33 @@ function sameLeaf(left: Leaf | undefined, right: Leaf | undefined): boolean {
 export function createCatalogStore(): CatalogStore {
     const byLocale = new Map<
         string,
-        { revision: number; entries: Map<string, Map<string, Leaf>> }
+        {
+            added: WeakSet<Catalog>;
+            revision: number;
+            entries: Map<string, Map<string, Leaf>>;
+        }
     >();
 
     return {
         add(locale, catalog) {
             let stored = byLocale.get(locale);
             if (!stored) {
-                stored = { revision: 0, entries: new Map() };
+                stored = {
+                    added: new WeakSet(),
+                    revision: 0,
+                    entries: new Map(),
+                };
                 byLocale.set(locale, stored);
             }
-            // Calls for one locale merge, so its copy can arrive in several
-            // pieces. The revision moves only when copy changed, so a server
-            // that adds the same catalogue on every request keeps its caches.
-            let changed = false;
+            // A server adds the same catalogue on every request. Counting
+            // that as new copy would empty every cache keyed on the revision.
+            if (stored.added.has(catalog)) {
+                return;
+            }
+            stored.added.add(catalog);
+            stored.revision += 1;
+
+            // Calls for one locale merge, so its copy can arrive in pieces.
             for (const [id, copy] of Object.entries(catalog)) {
                 let entry = stored.entries.get(id);
                 if (!entry) {
@@ -57,14 +57,8 @@ export function createCatalogStore(): CatalogStore {
                     stored.entries.set(id, entry);
                 }
                 for (const [key, leaf] of Object.entries(copy)) {
-                    if (!sameLeaf(entry.get(key), leaf)) {
-                        entry.set(key, leaf);
-                        changed = true;
-                    }
+                    entry.set(key, leaf);
                 }
-            }
-            if (changed) {
-                stored.revision += 1;
             }
         },
 

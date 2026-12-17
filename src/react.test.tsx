@@ -426,9 +426,10 @@ describe("catalogues", () => {
             return content.title;
         }
 
-        tolka.addCatalog("en", { "react-same-catalogue": { title: "Files" } });
+        const catalog = { "react-same-catalogue": { title: "Files" } };
+        tolka.addCatalog("en", catalog);
         render(<Title />, "en", "casual");
-        tolka.addCatalog("en", { "react-same-catalogue": { title: "Files" } });
+        tolka.addCatalog("en", catalog);
         render(<Title />, "en", "casual");
         expect(seen).toHaveLength(2);
         expect(seen[1]).toBe(seen[0]);

@@ -157,8 +157,8 @@ export interface Tolka<
     addCatalog(locale: L, catalog: Catalog): void;
 
     /**
-     * How many times `addCatalog` has changed the copy for `locale`; adding
-     * copy it already has does not count. A cache of resolved content keys on
+     * How many catalogues have been added for `locale`; adding the same
+     * catalogue object again does not count. A cache of resolved content keys on
      * it, so content resolved before a catalogue arrived is not served after
      * it.
      */
